@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sf-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#sf-bg)" />
+  <rect x="3" y="3" width="58" height="58" rx="17" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2" />
+  <!-- Open book pages -->
+  <path
+    d="M32 22.5C28.5 19.8 23.2 18.8 17.5 19.6C16.1 19.8 15 21 15 22.4V42.6C15 44.1 16.3 45.3 17.8 45.1C23.1 44.3 28.2 45.2 32 47.8M32 22.5C35.5 19.8 40.8 18.8 46.5 19.6C47.9 19.8 49 21 49 22.4V42.6C49 44.1 47.7 45.3 46.2 45.1C40.9 44.3 35.8 45.2 32 47.8M32 22.5V47.8"
+    stroke="#FFFFFF"
+    stroke-width="3.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- AI spark check accent -->
+  <path
+    d="M37.5 31.5L40.5 34.5L46 28.5"
+    stroke="#C7D2FE"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
