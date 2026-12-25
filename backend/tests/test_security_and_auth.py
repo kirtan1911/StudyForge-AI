@@ -112,3 +112,31 @@ def test_ssrf_and_pdf_upload_security(client):
         files={"file": ("notes.pdf", fake_pdf, "application/pdf")},
     )
     assert bad_upload.status_code == 422
+
+
+def test_oauth_state_single_use_and_exchange(client):
+    from app.core.config import get_settings
+    from app.modules.auth.oauth_store import oauth_store
+
+    settings = get_settings()
+    state = oauth_store.issue_state("google", settings.SECRET_KEY)
+
+    # Valid state works once even without cookie (cross-scheme redirect resilience)
+    assert oauth_store.verify_and_consume_state("google", state, settings.SECRET_KEY, None) is True
+    # Replay of same state must be rejected
+    assert oauth_store.verify_and_consume_state("google", state, settings.SECRET_KEY, None) is False
+
+    # Mismatched cookie must be rejected
+    state2 = oauth_store.issue_state("google", settings.SECRET_KEY)
+    assert oauth_store.verify_and_consume_state("google", state2, settings.SECRET_KEY, "wrong-cookie") is False
+
+    # Exchange code works once
+    _, user = register_and_login(client, "oauth-test@example.com", name="OAuth User")
+    ex_code = oauth_store.issue_exchange_code(user["id"])
+    res = client.post("/api/v1/auth/oauth/exchange", json={"code": ex_code})
+    assert res.status_code == 200
+    assert res.json()["data"]["user"]["email"] == "oauth-test@example.com"
+
+    # Replay of exchange code rejected
+    res2 = client.post("/api/v1/auth/oauth/exchange", json={"code": ex_code})
+    assert res2.status_code == 401

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -27,14 +27,46 @@ function LoginCard() {
   const [showPw, setShowPw] = useState(false);
   const [needsTotp, setNeedsTotp] = useState(false);
   const [oauthStatus, setOauthStatus] = useState<Record<string, boolean>>({});
+  const [exchangingOauth, setExchangingOauth] = useState(false);
+  const oauthHandledRef = useRef(false);
 
   const callbackUrl = params.get("callbackUrl") || params.get("next") || "/dashboard";
+  const oauthCode = params.get("oauth_code");
+  const oauthError = params.get("oauth_error");
 
   useEffect(() => {
     apiRequest<Record<string, boolean>>("/auth/oauth/providers")
       .then(setOauthStatus)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (oauthHandledRef.current) return;
+    if (oauthError) {
+      oauthHandledRef.current = true;
+      toast.error(oauthError);
+      router.replace("/login");
+      return;
+    }
+    if (oauthCode) {
+      oauthHandledRef.current = true;
+      setExchangingOauth(true);
+      apiRequest<{ user: UserProfile; csrf_token: string }>("/auth/oauth/exchange", {
+        method: "POST",
+        body: JSON.stringify({ code: oauthCode }),
+      })
+        .then((res) => {
+          setUserSession(res.user, res.csrf_token);
+          toast.success("Signed in successfully!");
+          router.replace("/dashboard");
+        })
+        .catch((err) => {
+          toast.error(err instanceof Error ? err.message : "OAuth sign-in failed");
+          setExchangingOauth(false);
+          router.replace("/login");
+        });
+    }
+  }, [oauthCode, oauthError, router, setUserSession]);
 
   const {
     register,
@@ -62,6 +94,15 @@ function LoginCard() {
       toast.error(err instanceof Error ? err.message : "Sign in failed");
     }
   };
+
+  if (exchangingOauth) {
+    return (
+      <div className="sf-card mx-auto w-full max-w-md p-8 text-center">
+        <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--accent)]" />
+        <p className="mt-3 text-sm text-[var(--text-secondary)]">Completing sign-in...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="sf-card mx-auto w-full max-w-md p-7 sm:p-8">

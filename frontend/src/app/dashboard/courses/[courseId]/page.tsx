@@ -12,6 +12,7 @@ import {
   Globe,
   Lock,
   Play,
+  Scissors,
   Sparkles,
 } from "lucide-react";
 import { apiRequest, formatDurationSeconds } from "@/shared/lib/api";
@@ -168,21 +169,32 @@ export default function CourseDetailPage() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={togglePublish}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
-          >
-            {course.visibility === "public" ? (
-              <>
-                <Globe className="h-3.5 w-3.5 text-[var(--success-fg)]" /> Public in Community
-              </>
-            ) : (
-              <>
-                <Lock className="h-3.5 w-3.5" /> Private · Publish
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {(course.source?.source_type === "youtube_video" ||
+              course.source?.source_type === "youtube_playlist") && (
+              <Link
+                href={`/dashboard/clips?courseId=${course.id}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent)] hover:opacity-90"
+              >
+                <Scissors className="h-3.5 w-3.5" /> Study Video Clips
+              </Link>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={togglePublish}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+            >
+              {course.visibility === "public" ? (
+                <>
+                  <Globe className="h-3.5 w-3.5 text-[var(--success-fg)]" /> Public in Community
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" /> Private · Publish
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">{course.title}</h1>

@@ -157,6 +157,29 @@ async def inspect_youtube_source(url: str) -> YouTubeInspectResult:
             last = segments[-1]
             duration_sec = int(last["start_sec"]) + int(last["duration_sec"])
 
+        if not duration_sec:
+            try:
+                async with create_async_http_client(timeout=8.0) as client:
+                    watch_res = await client.get(
+                        canonical,
+                        headers={"Accept-Language": "en-US,en;q=0.9"},
+                        follow_redirects=True,
+                    )
+                    if watch_res.status_code == 200:
+                        html = watch_res.text
+                        m_len = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', html)
+                        m_ms = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', html)
+                        if m_len:
+                            val = int(m_len.group(1))
+                            if val > 0:
+                                duration_sec = val
+                        elif m_ms:
+                            val = int(int(m_ms.group(1)) / 1000)
+                            if val > 0:
+                                duration_sec = val
+            except Exception:
+                pass
+
     if segments:
         raw_text = "\n".join(seg["text"] for seg in segments)
         transcript_available = True

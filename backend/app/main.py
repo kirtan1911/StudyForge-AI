@@ -13,6 +13,7 @@ from app.core.responses import api_error, api_success
 import app.models  # noqa: F401
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
+from app.modules.clips.router import router as clips_router
 from app.modules.community.router import router as community_router
 from app.modules.courses.router import router as courses_router
 from app.modules.dashboard.router import router as dashboard_router
@@ -120,6 +121,7 @@ def create_app() -> FastAPI:
         tutor_router,
         community_router,
         analytics_router,
+        clips_router,
     ]:
         app.include_router(r, prefix=api_prefix)
 

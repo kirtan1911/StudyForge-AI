@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = False
     SESSION_EXPIRE_HOURS: int = 168
     MAX_UPLOAD_SIZE_MB: int = 20
+    MAX_VIDEO_UPLOAD_SIZE_MB: int = 500
+    CLIP_STORAGE_DIR: str = "./storage/clips"
+    CLIP_EXPORT_TTL_HOURS: int = 24
     RATE_LIMIT_PER_MINUTE: int = 120
 
     @property
@@ -49,6 +52,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    @property
+    def max_video_upload_bytes(self) -> int:
+        return self.MAX_VIDEO_UPLOAD_SIZE_MB * 1024 * 1024
 
 
 @lru_cache

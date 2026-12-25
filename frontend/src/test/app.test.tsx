@@ -5,6 +5,7 @@ import { ThemeToggle } from "@/shared/components/ThemeToggle";
 import { InteractiveShowcases } from "@/features/marketing/InteractiveShowcases";
 import { ErrorBoundary } from "@/shared/components/ErrorBoundary";
 import { AppProviders } from "@/shared/providers/AppProviders";
+import StudyClipsPage from "@/app/dashboard/clips/page";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -57,5 +58,43 @@ describe("STUDYFORGE AI UI Components", () => {
     expect(screen.getByText(/We hit an unexpected snag/i)).toBeInTheDocument();
     expect(screen.getByText(/Simulated render crash/i)).toBeInTheDocument();
     spy.mockRestore();
+  });
+
+  it("renders Study Clips Studio with segmentation presets and YouTube compliance notice", async () => {
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/auth/session")) {
+        return {
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              success: true,
+              data: { authenticated: true, user: { id: "u1", email: "a@b.com", full_name: "Test" } },
+            }),
+        };
+      }
+      if (url.includes("/clips/projects")) {
+        return {
+          ok: true,
+          text: async () => JSON.stringify({ success: true, data: [] }),
+        };
+      }
+      return {
+        ok: true,
+        text: async () => JSON.stringify({ success: true, data: null }),
+      };
+    }) as unknown as typeof fetch;
+
+    render(
+      <AppProviders>
+        <StudyClipsPage />
+      </AppProviders>
+    );
+
+    expect(screen.getByText(/Study Clips Studio/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "20m" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /AI Topic Chapters/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload Licensed Video/i })).toBeInTheDocument();
+    expect(screen.getByText(/Direct MP4 extraction from YouTube is disabled/i)).toBeInTheDocument();
   });
 });

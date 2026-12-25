@@ -1,7 +1,9 @@
-import hmac
+import logging
+from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
@@ -9,10 +11,11 @@ from app.core.exceptions import AppError, UnauthorizedError
 from app.core.http import create_async_http_client
 from app.core.rate_limit import rate_limiter
 from app.core.responses import api_success
-from app.core.security import generate_token, utc_now
+from app.core.security import utc_now
 from app.models.auth import SessionRecord, User
 from app.modules.auth import service
 from app.modules.auth.deps import get_current_user, get_optional_user, get_session_record
+from app.modules.auth.oauth_store import oauth_store
 from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     GoogleIdTokenRequest,
@@ -22,7 +25,12 @@ from app.modules.auth.schemas import (
     VerifyEmailRequest,
 )
 
+logger = logging.getLogger("studyforge.oauth")
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+class OAuthExchangeRequest(BaseModel):
+    code: str = Field(min_length=16, max_length=256)
 
 
 def _client_ip(request: Request) -> str:
@@ -184,9 +192,14 @@ async def google_id_token(
     return res
 
 
+def _login_error_redirect(settings: Settings, message: str) -> RedirectResponse:
+    qs = urlencode({"oauth_error": message})
+    return RedirectResponse(url=f"{settings.FRONTEND_URL}/login?{qs}", status_code=302)
+
+
 @router.get("/oauth/{provider}/start")
 def oauth_start(provider: str, settings: Settings = Depends(get_settings)):
-    state = generate_token(24)
+    state = oauth_store.issue_state(provider, settings.SECRET_KEY)
     url = service.build_oauth_authorize_url(provider, state, settings)
     redirect = RedirectResponse(url=url, status_code=302)
     redirect.set_cookie(
@@ -201,18 +214,53 @@ def oauth_start(provider: str, settings: Settings = Depends(get_settings)):
     return redirect
 
 
+@router.post("/oauth/exchange")
+def oauth_exchange(
+    payload: OAuthExchangeRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    user_id = oauth_store.consume_exchange_code(payload.code)
+    if not user_id:
+        raise UnauthorizedError("OAuth login session expired. Please sign in again.")
+    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    if not user:
+        raise UnauthorizedError("User account not found.")
+
+    csrf_token = service.create_user_session(
+        db, user, response, settings, request.headers.get("User-Agent"), _client_ip(request)
+    )
+    res = api_success(
+        data={"user": service.serialize_user(user), "csrf_token": csrf_token},
+        message="Signed in successfully",
+    )
+    for header, val in response.headers.items():
+        if header.lower() == "set-cookie":
+            res.headers.append("set-cookie", val)
+    return res
+
+
 @router.get("/oauth/{provider}/callback")
 async def oauth_callback(
     provider: str,
-    code: str,
-    state: str,
     request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
     sf_oauth_state: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
-    if not sf_oauth_state or not hmac.compare_digest(state, sf_oauth_state):
-        raise UnauthorizedError("Invalid OAuth state parameter.")
+    if error:
+        return _login_error_redirect(settings, f"{provider.title()} sign-in was canceled ({error}).")
+    if not code or not state:
+        return _login_error_redirect(settings, "Missing OAuth authorization code or state.")
+
+    if not oauth_store.verify_and_consume_state(provider, state, settings.SECRET_KEY, sf_oauth_state):
+        logger.warning("OAuth state validation failed provider=%s has_cookie=%s", provider, bool(sf_oauth_state))
+        return _login_error_redirect(settings, "OAuth sign-in expired or invalid state. Please try again.")
 
     callback_uri = f"{settings.BACKEND_URL}/api/v1/auth/oauth/{provider}/callback"
     try:
@@ -229,19 +277,28 @@ async def oauth_callback(
                     },
                 )
                 if token_res.status_code != 200:
-                    raise AppError("Google OAuth token exchange failed", code="OAUTH_FAILED", status_code=400)
+                    logger.warning("Google token exchange failed status=%s body=%s", token_res.status_code, token_res.text[:300])
+                    return _login_error_redirect(settings, "Google OAuth token exchange failed. Check redirect URI & client secret.")
                 access_token = token_res.json().get("access_token")
+                if not access_token:
+                    return _login_error_redirect(settings, "Google did not return an access token.")
                 profile_res = await client.get(
                     "https://www.googleapis.com/oauth2/v3/userinfo",
                     headers={"Authorization": f"Bearer {access_token}"},
                 )
+                if profile_res.status_code != 200:
+                    return _login_error_redirect(settings, "Could not fetch Google profile.")
                 profile = profile_res.json()
+                email = (profile.get("email") or "").strip().lower()
+                sub = profile.get("sub")
+                if not email or not sub:
+                    return _login_error_redirect(settings, "Google account email is unavailable.")
                 user = service._upsert_oauth_user(
                     db,
                     "google",
-                    profile["sub"],
-                    profile["email"].lower(),
-                    profile.get("name") or "Learner",
+                    sub,
+                    email,
+                    profile.get("name") or email.split("@")[0],
                     profile.get("picture"),
                 )
             elif provider == "github":
@@ -255,15 +312,18 @@ async def oauth_callback(
                         "redirect_uri": callback_uri,
                     },
                 )
-                access_token = token_res.json().get("access_token")
+                token_json = token_res.json()
+                access_token = token_json.get("access_token")
                 if not access_token:
-                    raise AppError("GitHub OAuth token exchange failed", code="OAUTH_FAILED", status_code=400)
+                    logger.warning("GitHub token exchange failed body=%s", token_res.text[:300])
+                    return _login_error_redirect(settings, "GitHub OAuth token exchange failed.")
                 gh_headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
                 profile = (await client.get("https://api.github.com/user", headers=gh_headers)).json()
-                emails = (await client.get("https://api.github.com/user/emails", headers=gh_headers)).json()
-                primary_email = next((e["email"] for e in emails if e.get("primary")), None) or profile.get("email")
+                emails_raw = (await client.get("https://api.github.com/user/emails", headers=gh_headers)).json()
+                emails = emails_raw if isinstance(emails_raw, list) else []
+                primary_email = next((e.get("email") for e in emails if e.get("primary")), None) or profile.get("email")
                 if not primary_email:
-                    raise AppError("GitHub account has no accessible email", code="OAUTH_FAILED", status_code=400)
+                    return _login_error_redirect(settings, "GitHub account has no accessible email address.")
                 user = service._upsert_oauth_user(
                     db,
                     "github",
@@ -273,17 +333,13 @@ async def oauth_callback(
                     profile.get("avatar_url"),
                 )
             else:
-                raise AppError("Unsupported OAuth callback provider", code="OAUTH_FAILED", status_code=400)
+                return _login_error_redirect(settings, "Unsupported OAuth provider.")
     except httpx.HTTPError as exc:
-        raise AppError(
-            f"{provider.title()} OAuth connection failed. Please try again.",
-            code="OAUTH_FAILED",
-            status_code=502,
-        ) from exc
+        logger.exception("OAuth network error provider=%s", provider)
+        return _login_error_redirect(settings, f"{provider.title()} OAuth connection failed. Please try again.")
 
-    redirect = RedirectResponse(url=f"{settings.FRONTEND_URL}/dashboard", status_code=302)
-    service.create_user_session(
-        db, user, redirect, settings, request.headers.get("User-Agent"), _client_ip(request)
-    )
+    exchange_code = oauth_store.issue_exchange_code(user.id)
+    redirect_qs = urlencode({"oauth_code": exchange_code})
+    redirect = RedirectResponse(url=f"{settings.FRONTEND_URL}/login?{redirect_qs}", status_code=302)
     redirect.delete_cookie("sf_oauth_state", path="/")
     return redirect

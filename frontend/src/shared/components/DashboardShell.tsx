@@ -17,6 +17,7 @@ import {
   Menu,
   PlusCircle,
   RotateCw,
+  Scissors,
   Settings,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ const SIDEBAR_ITEMS = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/dashboard/courses", label: "My Courses", icon: BookOpen },
   { href: "/dashboard/create", label: "Create Course", icon: PlusCircle },
+  { href: "/dashboard/clips", label: "Study Clips", icon: Scissors },
   { href: "/dashboard/roadmaps", label: "Roadmaps", icon: Compass },
   { href: "/dashboard/planner", label: "Study Planner", icon: CalendarDays },
   { href: "/dashboard/notes", label: "Notes", icon: FileText },

@@ -8,6 +8,7 @@ from app.models.assessment import (
     QuizQuestion,
 )
 from app.models.auth import AuthToken, OAuthAccount, SessionRecord, User
+from app.models.clips import VideoClipExportJob, VideoClipProject, VideoClipSegment
 from app.models.community_ai import (
     AIUsage,
     CommunityCourse,
@@ -77,4 +78,7 @@ __all__ = [
     "CommunityCourse",
     "CommunityEnrollment",
     "CommunityReport",
+    "VideoClipProject",
+    "VideoClipSegment",
+    "VideoClipExportJob",
 ]
